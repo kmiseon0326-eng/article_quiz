@@ -1,0 +1,177 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Article Quiz</title>
+    <link href="https://fonts.googleapis.com/css2?family=Comic+Neue:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background: linear-gradient(to bottom, #a0d8ef, #ffcccb);
+            font-family: 'Comic Neue', cursive;
+        }
+        .btn-hover {
+            transition: transform 0.2s ease-in-out;
+        }
+        .btn-hover:hover {
+            transform: scale(1.05);
+        }
+        input:focus {
+            outline: none;
+            ring: 2px solid #ff6b6b;
+            box-shadow: 0 0 8px rgba(255, 107, 107, 0.3);
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center min-h-screen p-6">
+    <div class="bg-white p-8 rounded-3xl shadow-xl w-full max-w-md">
+        <h1 class="text-3xl font-bold text-center text-gray-800 mb-4">Article Quiz</h1>
+        <p class="text-center text-gray-600 mb-6">Type the correct article (a, an, the, or leave blank) to complete the sentence!</p>
+        <p id="running-score" class="text-center text-lg font-semibold text-gray-800 mb-4">Score: 0/20 correct</p>
+        <div id="quiz-container" class="space-y-6">
+            <p id="question" class="text-xl text-gray-700"></p>
+            <input type="text" id="answer-input" class="border-2 border-gray-200 p-3 rounded-xl w-full shadow-sm focus:ring-2 focus:ring-coral-500" placeholder="Type a, an, the, or leave blank">
+            <p id="feedback" class="text-lg font-semibold mt-3"></p>
+            <div class="flex space-x-4">
+                <button id="submit-btn" class="btn-hover flex-1 bg-coral-500 text-white py-3 rounded-xl flex items-center justify-center gap-2">
+                    Submit Answer <span>🚀</span>
+                </button>
+                <button id="next-btn" class="btn-hover flex-1 bg-coral-500 text-white py-3 rounded-xl flex items-center justify-center gap-2 hidden">
+                    Next Question <span>🔄</span>
+                </button>
+            </div>
+        </div>
+        <p id="final-score" class="text-center text-xl font-semibold text-gray-800 mt-6 hidden"></p>
+    </div>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'coral-500': '#ff6b6b',
+                    }
+                }
+            }
+        }
+
+        const questions = [
+            { sentence: "I see _______ apple on the table.", answer: "an" },
+            { sentence: "She has _______ cat in her bag.", answer: "a" },
+            { sentence: "_______ sun is hot today.", answer: "the" },
+            { sentence: "He wants _______ orange to eat.", answer: "an" },
+            { sentence: "We play with _______ ball in the park.", answer: "a" },
+            { sentence: "_______ dog barks at night.", answer: "the" },
+            { sentence: "I drink _______ milk every day.", answer: "" },
+            { sentence: "She reads _______ book in bed.", answer: "a" },
+            { sentence: "_______ moon is bright tonight.", answer: "the" },
+            { sentence: "He draws _______ elephant on paper.", answer: "an" },
+            { sentence: "We need _______ water to live.", answer: "" },
+            { sentence: "_______ bird sings in the tree.", answer: "a" },
+            { sentence: "I have _______ pencil in my hand.", answer: "a" },
+            { sentence: "_______ stars shine at night.", answer: "the" },
+            { sentence: "She eats _______ egg for breakfast.", answer: "an" },
+            { sentence: "We like to eat _______ apples.", answer: "" },
+            { sentence: "_______ car is red and fast.", answer: "the" },
+            { sentence: "He sees _______ ant on the ground.", answer: "an" },
+            { sentence: "Kids play with _______ toys in the room.", answer: "" },
+            { sentence: "I want _______ hat for my head.", answer: "a" }
+        ];
+
+        let currentQuestionIndex = 0;
+        let score = 0;
+
+        const questionElement = document.getElementById('question');
+        const answerInput = document.getElementById('answer-input');
+        const feedbackElement = document.getElementById('feedback');
+        const submitBtn = document.getElementById('submit-btn');
+        const nextBtn = document.getElementById('next-btn');
+        const runningScore = document.getElementById('running-score');
+        const finalScore = document.getElementById('final-score');
+
+        function showQuestion() {
+            if (currentQuestionIndex < questions.length) {
+                questionElement.textContent = `${currentQuestionIndex + 1}. ${questions[currentQuestionIndex].sentence}`;
+                answerInput.value = '';
+                answerInput.focus();
+                feedbackElement.textContent = '';
+                submitBtn.classList.remove('hidden');
+                nextBtn.classList.add('hidden');
+                runningScore.textContent = `Score: ${score}/${questions.length} correct`;
+            } else {
+                questionElement.textContent = 'Quiz Complete!';
+                answerInput.classList.add('hidden');
+                submitBtn.classList.add('hidden');
+                nextBtn.classList.add('hidden');
+                runningScore.classList.add('hidden');
+                finalScore.textContent = `You got ${score} out of ${questions.length} correct! 🎉`;
+                finalScore.classList.remove('hidden');
+            }
+        }
+
+        submitBtn.addEventListener('click', () => {
+            const userAnswer = answerInput.value.trim().toLowerCase();
+            const correctAnswer = questions[currentQuestionIndex].answer;
+            if (userAnswer === correctAnswer) {
+                score++;
+                feedbackElement.textContent = `Correct! 😊`;
+                feedbackElement.className = 'text-lg font-semibold text-green-500 mt-3';
+            } else {
+                feedbackElement.textContent = `Wrong! The answer is "${correctAnswer || 'no article'}". ❌`;
+                feedbackElement.className = 'text-lg font-semibold text-red-500 mt-3';
+            }
+            runningScore.textContent = `Score: ${score}/${questions.length} correct`;
+            submitBtn.classList.add('hidden');
+            nextBtn.classList.remove('hidden');
+        });
+
+        nextBtn.addEventListener('click', () => {
+            currentQuestionIndex++;
+            showQuestion();
+        });
+
+        // Start the quiz
+        showQuestion();
+    </script>
+</body>
+</html>
